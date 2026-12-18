@@ -71,17 +71,17 @@ check models/qwen3-1.7b-q8_0.gguf $SHA_Q8
 check models/qwen3-1.7b-q4_k_m.gguf $SHA_Q4
 
 step "6/7 accuracy runs: $CONFIGS"
-export LLAMA_ARG_N_GPU_LAYERS=99
+export LLAMA_ARG_N_GPU_LAYERS=99 PORT=8091  # Colab itself listens on 8080
 for c in $CONFIGS; do
   cfg=configs/$c.yaml; name=$(basename "$c")
   pkill -f llama-server; sleep 2
   A1_CONFIG=$cfg nohup ./scripts/start_server.sh > /content/server_$name.log 2>&1 &
-  for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
-  curl -sf http://127.0.0.1:8080/health >/dev/null || { LOG "server did not start for $name"; tail -20 /content/server_$name.log; continue; }
+  for i in $(seq 1 120); do curl -sf http://127.0.0.1:8091/health >/dev/null && break; sleep 2; done
+  curl -sf http://127.0.0.1:8091/health >/dev/null || { LOG "server did not start for $name"; tail -20 /content/server_$name.log; continue; }
   grep -m1 -i "offloaded" /content/server_$name.log | sed 's/^/    /'
   step "6/7 running $name (12 test tasks)"
   A1_RESULTS_DIR=/content/results/$name python scripts/run_harness.py --config "$cfg" --split test \
-    --base-url http://127.0.0.1:8080 > /content/run_$name.log 2>&1
+    --base-url http://127.0.0.1:8091 > /content/run_$name.log 2>&1
   LOG "$name exit=$? ($(ls /content/results/$name/test 2>/dev/null | wc -l) session logs)"
 done
 pkill -f llama-server
