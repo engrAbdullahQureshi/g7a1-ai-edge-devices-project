@@ -30,8 +30,11 @@ LOG "llama.cpp $LLAMA_HEAD (expected $EXPECT_LLAMA)"
 
 step "2/7 python env (same as setup.sh)"
 apt-get -qq update >/dev/null && apt-get -qq install -y libcurl4-openssl-dev pkg-config python3-venv >/dev/null
-python3 -m venv .venv && source .venv/bin/activate
-pip -q install --upgrade pip && pip -q install -r requirements.txt || exit 1
+# Colab's python has no ensurepip: reuse its preinstalled packages (requests, PyYAML, torch, transformers)
+[[ -x .venv/bin/python ]] || python3 -m venv --system-site-packages --without-pip .venv
+[[ -x .venv-convert/bin/python ]] || python3 -m venv --system-site-packages --without-pip .venv-convert
+source .venv/bin/activate
+python -c "import requests, yaml" || pip -q install -r requirements.txt || exit 1
 BFCL_PATH="$PWD/third_party/gorilla/berkeley-function-call-leaderboard"
 SP=$(python -c 'import site; print(site.getsitepackages()[0])')
 echo "$BFCL_PATH" > "$SP/a1_bfcl.pth"; echo "$PWD/src" > "$SP/a1_agent_src.pth"
@@ -45,7 +48,7 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { LOG "no GPU"
 if [[ ! -x build/llama.cpp/bin/llama-server ]]; then
   cmake -S third_party/llama.cpp -B build/llama.cpp -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
-    -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=ON > /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
+    -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=ON -DLLAMA_BUILD_UI=OFF > /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
   cmake --build build/llama.cpp -j "$(nproc)" --target llama-server llama-quantize >> /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
 fi
 LOG "built: $(ls build/llama.cpp/bin | tr '\n' ' ')"
