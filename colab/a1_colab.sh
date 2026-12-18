@@ -7,13 +7,13 @@ LOG() { echo "[$(date -u +%H:%M:%S)] $*"; }
 STATUS=/content/a1_status.txt
 step() { echo "$*" > "$STATUS"; LOG "=== $*"; }
 
-BRANCH=abdullah/scoring-client-fixes
-EXPECT_BRANCH_HEAD=5874972109b05dc9ab85618f77527fd524164869
+UPSTREAM=https://github.com/WajahatRiaz/g7a1-ai-edge-devices-project
+EXPECT_MAIN=fb1044fd313d999bfc16f9ace430d5f78a023456
 EXPECT_LLAMA=d1eb0debaddc9f9246ee884653ee3a7764f60b77
 SHA_BF16=7b147f8d7b909659bccc3c3aa27be7185166aa33ae2ac985e99dcdbb3b88a74f
 SHA_Q8=674c649e75de6785e7d3551a5b32a213ee1b39c80cd28cf4a2276d5829c7570a
 SHA_Q4=0763af7008ddc074af7c09de1d12f803049b7bb52a461458a888ef31b64ac878
-CONFIGS=${CONFIGS:-"thinking_off_q8_cache q8_prompt_cache q4_k_m"}
+CONFIGS=${CONFIGS:-"experiments/q8_prompt_cache baseline experiments/q4_k_m experiments/thinking_off_q8_cache"}
 
 step "1/7 clone repo"
 cd /content
@@ -21,8 +21,8 @@ if [[ ! -d repo/.git ]]; then
   git clone -q https://github.com/engrAbdullahQureshi/g7a1-ai-edge-devices-project repo || exit 1
 fi
 cd repo
-git fetch -q origin "$BRANCH" && git checkout -q -B colab FETCH_HEAD || exit 1
-LOG "repo HEAD $(git rev-parse HEAD) (expected $EXPECT_BRANCH_HEAD)"
+git fetch -q "$UPSTREAM" main && git checkout -q -f -B colab FETCH_HEAD || exit 1
+LOG "repo HEAD $(git rev-parse HEAD) = upstream main (checked against $EXPECT_MAIN: $(git merge-base --is-ancestor $EXPECT_MAIN HEAD 2>/dev/null && echo contains || echo MISSING))"
 git submodule update --init --depth 1 || git submodule update --init || exit 1
 LLAMA_HEAD=$(git -C third_party/llama.cpp rev-parse HEAD)
 LOG "llama.cpp $LLAMA_HEAD (expected $EXPECT_LLAMA)"
@@ -45,7 +45,8 @@ python -c "from a1_agent.schemas import load_bfcl_tool_docs as f; print('tools',
 
 step "3/7 build llama.cpp with CUDA"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { LOG "no GPU"; exit 1; }
-if [[ ! -x build/llama.cpp/bin/llama-server ]]; then
+while pgrep -f "cmake --build build/llama.cpp" >/dev/null; do LOG "waiting for running build..."; sleep 30; done
+if [[ ! -x build/llama.cpp/bin/llama-server || ! -x build/llama.cpp/bin/llama-quantize ]]; then
   cmake -S third_party/llama.cpp -B build/llama.cpp -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=ON -DLLAMA_BUILD_UI=OFF > /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
@@ -71,16 +72,16 @@ check models/qwen3-1.7b-q4_k_m.gguf $SHA_Q4
 
 step "6/7 accuracy runs: $CONFIGS"
 export LLAMA_ARG_N_GPU_LAYERS=99
-for name in $CONFIGS; do
-  cfg=configs/experiments/$name.yaml
+for c in $CONFIGS; do
+  cfg=configs/$c.yaml; name=$(basename "$c")
   pkill -f llama-server; sleep 2
   A1_CONFIG=$cfg nohup ./scripts/start_server.sh > /content/server_$name.log 2>&1 &
   for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
   curl -sf http://127.0.0.1:8080/health >/dev/null || { LOG "server did not start for $name"; tail -20 /content/server_$name.log; continue; }
   grep -m1 -i "offloaded" /content/server_$name.log | sed 's/^/    /'
-  step "6/7 running $name (12 test tasks, seed 1)"
-  python scripts/run_harness.py --config "$cfg" --split test --seed 1 \
-    --base-url http://127.0.0.1:8080 --out-dir /content/results/$name > /content/run_$name.log 2>&1
+  step "6/7 running $name (12 test tasks)"
+  A1_RESULTS_DIR=/content/results/$name python scripts/run_harness.py --config "$cfg" --split test \
+    --base-url http://127.0.0.1:8080 > /content/run_$name.log 2>&1
   LOG "$name exit=$? ($(ls /content/results/$name/test 2>/dev/null | wc -l) session logs)"
 done
 pkill -f llama-server
