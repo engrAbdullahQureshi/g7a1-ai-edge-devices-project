@@ -49,7 +49,7 @@ while pgrep -f "cmake --build build/llama.cpp" >/dev/null; do LOG "waiting for r
 if [[ ! -x build/llama.cpp/bin/llama-server || ! -x build/llama.cpp/bin/llama-quantize ]]; then
   cmake -S third_party/llama.cpp -B build/llama.cpp -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES=75 -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
-    -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=ON -DLLAMA_BUILD_UI=OFF > /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
+    -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF > /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
   cmake --build build/llama.cpp -j "$(nproc)" --target llama-server llama-quantize >> /content/cmake.log 2>&1 || { tail -30 /content/cmake.log; exit 1; }
 fi
 LOG "built: $(ls build/llama.cpp/bin | tr '\n' ' ')"
